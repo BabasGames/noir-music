@@ -401,7 +401,7 @@ fun PlayerScreen(
         }
         if (!inDream) {
             val s = LocalStrings.current
-            TourOverlay(tour, prefs, night) { kind -> tourSteps(kind, s, prefs) }
+            TourOverlay(tour, prefs, night, paused = standby) { kind -> tourSteps(kind, s, prefs) }
         }
     }
 }

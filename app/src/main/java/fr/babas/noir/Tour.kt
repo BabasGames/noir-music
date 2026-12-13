@@ -130,9 +130,11 @@ private fun anchor(kind: TourKind) = when (kind) {
 /**
  * Dims the screen except the element being explained, with a bubble next to it: "Next", "Skip".
  * Blocks every touch below while it shows; a tap anywhere moves on. Place it above everything else.
+ * [paused]: hidden but kept at the same bubble (standby took over the screen: a bubble left on it would
+ * burn into the AMOLED, and the touch that wakes standby up must reach it).
  */
 @Composable
-fun TourOverlay(tour: TourState, prefs: Prefs, night: Boolean, steps: (TourKind) -> List<TourStep>) {
+fun TourOverlay(tour: TourState, prefs: Prefs, night: Boolean, paused: Boolean, steps: (TourKind) -> List<TourStep>) {
     val kind = tour.wanted?.takeIf { !prefs.tourDone(it) }
     var active by remember { mutableStateOf<TourKind?>(null) }
     var list by remember { mutableStateOf(emptyList<TourStep>()) }
@@ -164,9 +166,9 @@ fun TourOverlay(tour: TourState, prefs: Prefs, night: Boolean, steps: (TourKind)
             }
         }
     }
-    BackHandler(enabled = current != null) { skip() }
+    BackHandler(enabled = current != null && !paused) { skip() }
 
-    AnimatedVisibility(current != null, enter = fadeIn(motion(tween(300))), exit = fadeOut(motion(tween(200)))) {
+    AnimatedVisibility(current != null && !paused, enter = fadeIn(motion(tween(300))), exit = fadeOut(motion(tween(200)))) {
         val step = list.getOrNull(index) ?: return@AnimatedVisibility
         var origin by remember { mutableStateOf(Offset.Zero) }
         val target = step.targets.firstNotNullOfOrNull(tour::rect)?.translate(-origin)
