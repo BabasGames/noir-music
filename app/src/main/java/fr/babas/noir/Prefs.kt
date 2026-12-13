@@ -11,12 +11,27 @@ import kotlin.reflect.KProperty
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("noir", Context.MODE_PRIVATE)
 
+    init {
+        // Defaults that differ between a fresh install and an update, written once: computed on every launch,
+        // they would flip as soon as the onboarding sets tutorial_done (and new users would lose the tours
+        // they haven't reached yet). Must stay above the properties, which read these keys.
+        val updating = sp.getBoolean("tutorial_done", false)
+        val edit = sp.edit()
+        // Album art: on for new users, unchanged for those who already have their layout
+        if (!sp.contains("show_art")) edit.putBoolean("show_art", !updating)
+        // Tours: those who went through the old tutorial don't get them forced on them
+        for (key in listOf("tour_player", "tour_lyrics", "tour_car")) {
+            if (!sp.contains(key)) edit.putBoolean(key, updating)
+        }
+        edit.apply()
+    }
+
     /** Language code ("" = phone language) */
     var language by string("language", "")
     var carMode by bool("car_mode", false)
 
     // Layout
-    var showArt by bool("show_art", false)
+    var showArt by bool("show_art", true)
     var swapArt by bool("swap_art", false)
     var grayArt by bool("gray_art", false)
     var orientation by int("orientation", ORIENT_AUTO)
@@ -91,11 +106,11 @@ class Prefs(context: Context) {
     var tutorialDone by bool("tutorial_done", false)
     /**
      * Guided tours (bubbles pointing at the real buttons), each shown once: on the player, the first time the
-     * lyrics open, the first time car mode opens. Users who already went through the old tutorial skip them.
+     * lyrics open, the first time car mode opens. Initial values are set in init (skipped on update).
      */
-    var tourPlayerDone by bool("tour_player", sp.getBoolean("tutorial_done", false))
-    var tourLyricsDone by bool("tour_lyrics", sp.getBoolean("tutorial_done", false))
-    var tourCarDone by bool("tour_car", sp.getBoolean("tutorial_done", false))
+    var tourPlayerDone by bool("tour_player", false)
+    var tourLyricsDone by bool("tour_lyrics", false)
+    var tourCarDone by bool("tour_car", false)
 
     /** "Skip" in any tour: no more bubbles anywhere. */
     fun skipTours() {

@@ -89,7 +89,7 @@ Everything the app does, grouped by area. For a quick overview, see the [README]
 ## Layout
 
 - Portrait and landscape layouts, each designed separately.
-- Show or hide the album art; when hidden, the clock and controls form one centered block.
+- Show or hide the album art (shown by default); when hidden, the clock and controls form one centered block.
 - Swap album art and controls.
 - Lock the orientation to portrait or landscape, or follow the phone.
 - Hide the app name, the progress bar or the volume slider.
