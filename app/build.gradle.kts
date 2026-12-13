@@ -12,8 +12,9 @@ android {
         applicationId = "fr.babas.noir"
         minSdk = 29
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.4.0-beta1"
+        versionCode = 10
+        versionName = "1.4.0-beta2"
+        manifestPlaceholders["appName"] = "Noir Music"
     }
 
     // Release signing comes from Gradle properties kept outside the repo (~/.gradle/gradle.properties):
@@ -32,6 +33,12 @@ android {
     }
 
     buildTypes {
+        // Installs next to the real app (own settings, own notification access), to test without touching it
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            manifestPlaceholders["appName"] = "Noir Music (debug)"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

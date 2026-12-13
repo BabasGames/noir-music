@@ -11,7 +11,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
-        android:label="Noir Music"
+        android:label="${appName}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.Noir"
@@ -32,7 +32,7 @@
         <service
             android:name=".MediaListenerService"
             android:exported="true"
-            android:label="Noir Music"
+            android:label="${appName}"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
@@ -43,7 +43,7 @@
         <service
             android:name=".NoirDream"
             android:exported="true"
-            android:label="Noir Music"
+            android:label="${appName}"
             android:permission="android.permission.BIND_DREAM_SERVICE">
             <intent-filter>
                 <action android:name="android.service.dreams.DreamService" />

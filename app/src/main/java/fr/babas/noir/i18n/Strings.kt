@@ -190,31 +190,57 @@ interface Strings {
     val nextPage: String
     val letsGo: String
     val tutoLanguageTitle: String
-    val welcome1: String
-    val welcome2: String
-    val accessGranted: String
-    val allowAccess: String
-    val gestureSwipeH: String
-    val gestureSwipeV: String
-    val gestureTapTitle: String
-    val gestureTapTitleAction: String
-    val gestureDoubleTap: String
-    val gestureDoubleTapAction: String
-    val gestureLongPress: String
-    val gestureLongPressAction: String
-    val gestureTapClock: String
-    val gestureTapClockAction: String
-    val gestureTapApp: String
-    val gestureTapAppAction: String
-    val tutoLyrics: String
-    val downloadOnMobile: String
-    val tutoCarTitle: String
-    val tutoCar1: String
-    val tutoCar2: String
-    val tutoScreenTitle: String
-    val tutoScreen1: String
-    val tutoScreen2: String
-    val tutoScreen3: String
+    /** Onboarding: where the phone will be used (several answers allowed) */
+    val usageTitle: String
+    val usageSub: String
+    val usageDesk: String
+    val usageDeskSub: String
+    val usageCar: String
+    val usageCarSub: String
+    val usageNight: String
+    val usageNightSub: String
+    val usageDock: String
+    val usageDockSub: String
+    /** Onboarding: the settings suggested for the chosen uses */
+    val setupTitle: String
+    /** Same page when no use was picked */
+    val setupTitleNone: String
+    val setupSub: String
+    val setupKeepOnPlaying: String
+    val setupKeepOnAlways: String
+    val setupStandby: String
+    val setupStandbySub: String
+    val setupNightDark: String
+    val setupNightDarkSub: String
+    val setupNightBrightness: String
+    val setupCarNow: String
+    val setupCarNowSub: String
+    /** Onboarding: notification access, the only step that can't be skipped */
+    val accessTitle: String
+    val accessBody1: String
+    val accessBody2: String
+    val accessHint: String
+    val accessDone: String
+    val accessDoneSub: String
+    /** Guided tour bubbles on the player */
+    val tourSwipe: String
+    val tourLongPress: String
+    val tourTitle: String
+    val tourLyricsButton: String
+    val tourClock: String
+    val tourSource: String
+    val tourLike: String
+    val tourDoubleTap: String
+    val tourCar: String
+    val tourGear: String
+    /** Guided tour bubbles, the first time the lyrics open */
+    val tourLyricsLines: String
+    val tourLyricsFull: String
+    val tourLyricsSource: String
+    val tourLyricsSourceSingle: String
+    /** Guided tour bubbles, the first time car mode opens */
+    val tourCarIntro: String
+    val tourCarExit: String
 
     // ── Additions: time position, lyrics reliability ─────────
     val clockSide: String
@@ -226,11 +252,6 @@ interface Strings {
     val camera: String
     val center: String
     val cameraSub: String
-    val tutoOpenTitle: String
-    val tutoOpen1: String
-    val tutoOpen2: String
-    /** Updates: GitHub installs are never told, F-Droid ones are */
-    val tutoOpen3: String
     val clockPlace: String
     val placeBeside: String
     val placeBelow: String
@@ -240,13 +261,6 @@ interface Strings {
     val animationsSub: String
     val typewriter: String
     val typewriterSub: String
-    /** Tutorial: offer to set up the look now (optional) */
-    val tutoCustomizeTitle: String
-    val tutoCustomizeBody: String
-    val customize: String
-    val later: String
-    /** Last tutorial page, for those who chose "later" */
-    val tutoLater: String
     val machineTranslation: String
     val openGithub: String
 

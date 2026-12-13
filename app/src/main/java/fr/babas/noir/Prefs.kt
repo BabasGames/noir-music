@@ -89,6 +89,28 @@ class Prefs(context: Context) {
     var lyricsFull by mutableStateOf(false)
 
     var tutorialDone by bool("tutorial_done", false)
+    /**
+     * Guided tours (bubbles pointing at the real buttons), each shown once: on the player, the first time the
+     * lyrics open, the first time car mode opens. Users who already went through the old tutorial skip them.
+     */
+    var tourPlayerDone by bool("tour_player", sp.getBoolean("tutorial_done", false))
+    var tourLyricsDone by bool("tour_lyrics", sp.getBoolean("tutorial_done", false))
+    var tourCarDone by bool("tour_car", sp.getBoolean("tutorial_done", false))
+
+    /** "Skip" in any tour: no more bubbles anywhere. */
+    fun skipTours() {
+        tourPlayerDone = true
+        tourLyricsDone = true
+        tourCarDone = true
+    }
+
+    /** "Replay the tutorial": the onboarding, then every tour again. */
+    fun replayTutorial() {
+        tutorialDone = false
+        tourPlayerDone = false
+        tourLyricsDone = false
+        tourCarDone = false
+    }
 
     private fun <T> pref(initial: T, write: (T) -> Unit) = object : ReadWriteProperty<Any?, T> {
         var state by mutableStateOf(initial)

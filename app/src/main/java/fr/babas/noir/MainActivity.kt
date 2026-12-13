@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
+import android.database.ContentObserver
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -59,6 +60,16 @@ class MainActivity : ComponentActivity() {
     private val timeReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             timeTick++
+        }
+    }
+
+    /**
+     * Notification access granted (or revoked) while we're in front: coming back from Android's page can beat
+     * the setting being written, and onResume alone would then miss it until the next time the app comes back.
+     */
+    private val accessObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) connect(attempt = 0)
         }
     }
 
@@ -127,7 +138,7 @@ class MainActivity : ComponentActivity() {
                 SleepTimerEffect(sleep, np)
 
                 when {
-                    !prefs.tutorialDone -> TutorialScreen(prefs, np, hasAccess, ::openListenerSettings) {
+                    !prefs.tutorialDone -> TutorialScreen(prefs, hasAccess, ::openListenerSettings) {
                         prefs.tutorialDone = true
                     }
                     !hasAccess -> AccessScreen(onGrant = ::openListenerSettings)
@@ -144,7 +155,7 @@ class MainActivity : ComponentActivity() {
                             onOpenAccess = ::openListenerSettings,
                             onTutorial = {
                                 showSettings = false
-                                prefs.tutorialDone = false
+                                prefs.replayTutorial()
                             },
                             onPreviewBrightness = { preview = it },
                             onBack = { showSettings = false },
@@ -166,6 +177,9 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Process-wide: survives the activity being recreated (system language change…), shared with the screen saver. */
         val sleep = SleepTimer()
+
+        /** Secure setting listing the granted notification listeners (not public, but stable since Android 4.3) */
+        private const val LISTENERS_SETTING = "enabled_notification_listeners"
     }
 
     /** Over the lock screen, settings and other apps first ask to unlock. */
@@ -207,6 +221,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         hideSystemBars()
+        contentResolver.registerContentObserver(Settings.Secure.getUriFor(LISTENERS_SETTING), false, accessObserver)
         connect(attempt = 0)
     }
 
@@ -221,6 +236,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        contentResolver.unregisterContentObserver(accessObserver)
         // "End of track" must keep seeing track changes while another app is in front
         if (!sleep.active) media.stop()
     }

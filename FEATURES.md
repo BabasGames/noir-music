@@ -24,7 +24,7 @@ Everything the app does, grouped by area. For a quick overview, see the [README]
 - Tap a line of synced lyrics to jump to that moment of the song.
 - On a track without lyrics, the panel hides itself and the lyrics button shows a struck-through icon; it comes back on its own with the next track that has lyrics. Swipe up to open it anyway (to see why, or try the other source).
 - Lyrics from [LRCLIB](https://lrclib.net), a free and open community database.
-- Optional fallback source, NetEase, for songs LRCLIB doesn't have. It's off by default because it's a non-free service; it can be enabled in the settings or during the tutorial.
+- Optional fallback source, NetEase, for songs LRCLIB doesn't have. It's off by default because it's a non-free service; it can be enabled in the settings.
 - Picks the version whose duration matches the track (within 4 seconds), so the timing fits the version you are listening to.
 - Retries without "(feat. …)", "- Remastered" and similar suffixes, and with only the first artist, when the exact title finds nothing.
 - With the fallback enabled, tap the source name under the lyrics to try the other source when lyrics are out of sync or wrong; the choice is remembered for that track.
@@ -104,8 +104,9 @@ Everything the app does, grouped by area. For a quick overview, see the [README]
 
 ## Getting started
 
-- A short tutorial on first launch: language first, then notification access, then an optional quick setup of the look (clock size and font, album art, text size, with a live preview; "Later" keeps the defaults), then gestures, lyrics, car mode, screen settings and how to report bugs.
-- Can be replayed from the settings.
+- A short setup on first launch: the language, then where the phone will live (on the desk, in the car, by the bed, on a charging dock; several at once, or none). Each answer suggests the settings that suit it (screen on, standby clock, night mode in the dark, lock screen, car mode…), shown as switches to keep or turn off before anything changes. Then notification access, the only step that can't be skipped: back from Android's page, the app notices on its own and moves on.
+- A guided tour on the real player: bubbles point at each button in turn (time → sleep timer, app name → source, title, lyrics, ♥, car, settings) and show the swipe gestures. Short tours also appear the first time the lyrics open (tap a line, full screen, source) and the first time car mode opens. "Skip" ends all of them; elements that aren't on screen (no ♥, hidden app name…) are left out.
+- Everything can be replayed from the settings.
 - The settings header stays visible while scrolling.
 
 ## Privacy

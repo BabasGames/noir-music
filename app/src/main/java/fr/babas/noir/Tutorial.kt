@@ -1,12 +1,29 @@
 package fr.babas.noir
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,75 +33,81 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.babas.noir.i18n.Lang
 import fr.babas.noir.i18n.LocalLang
 import fr.babas.noir.i18n.LocalStrings
-import kotlinx.coroutines.launch
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.style.TextOverflow
+import fr.babas.noir.i18n.Strings
+import kotlinx.coroutines.delay
 
 const val GITHUB_URL = "https://github.com/BabasGames/noir-music"
 
-private enum class Page { LANGUAGE, ACCESS, CUSTOMIZE, CLOCK, LOOK, GESTURES, LYRICS, CAR, SCREEN, OPEN_SOURCE }
+/** Onboarding steps: the important settings first, then the one permission the app can't work without. */
+private enum class Step { LANGUAGE, USAGE, SETUP, ACCESS }
+
+/** Where the phone will live: each answer suggests the settings that suit it. */
+private enum class Usage { DESK, CAR, NIGHT, DOCK }
 
 /**
- * First launch (or "Replay the tutorial"): language and access first (the app needs them), then an offer to
- * set up the look right away (optional, the defaults stay as they are), then gestures, lyrics, car, screen.
+ * One suggested setting. [suggested] is the switch's starting position; [apply] runs when leaving the step,
+ * with the final position. Nothing is written before that, so "Skip" leaves every setting as it was.
+ */
+private class SetupRow(val id: String, val title: String, val sub: String?, val suggested: Boolean, val apply: (Prefs, Boolean) -> Unit)
+
+/**
+ * First launch (or "Replay the tutorial"): language, where the phone will be used, the settings that go with
+ * it, then notification access. Everything but the access can be skipped. The gestures and buttons are then
+ * explained by bubbles on the real player (see TourOverlay).
  */
 @Composable
-fun TutorialScreen(prefs: Prefs, np: NowPlaying, hasAccess: Boolean, onGrant: () -> Unit, onDone: () -> Unit) {
+fun TutorialScreen(prefs: Prefs, hasAccess: Boolean, onGrant: () -> Unit, onDone: () -> Unit) {
     val s = LocalStrings.current
-    var customize by rememberSaveable { mutableStateOf(false) }
-    val pages = Page.entries.filter { customize || (it != Page.CLOCK && it != Page.LOOK) }
-    val pager = rememberPagerState { pages.size }
-    val scope = rememberCoroutineScope()
+    var step by rememberSaveable { mutableStateOf(Step.LANGUAGE) }
+    // Bit mask of Usage ordinals: saveable as is across rotation and process death
+    var usageMask by rememberSaveable { mutableIntStateOf(0) }
+    val usages = Usage.entries.filter { usageMask and (1 shl it.ordinal) != 0 }.toSet()
+    val rows = setupRows(usages, prefs, s)
+    // Switch positions, reset to the suggestions whenever the chosen usages change
+    val checked = remember(usageMask) { mutableStateMapOf<String, Boolean>() }
     val anim = LocalAnimations.current
-    val goNext = {
-        scope.launch {
-            val next = (pager.currentPage + 1).coerceAtMost(pages.size - 1)
-            if (anim) pager.animateScrollToPage(next) else pager.scrollToPage(next)
-        }
-    }
+
+    BackHandler(enabled = step != Step.LANGUAGE) { step = Step.entries[step.ordinal - 1] }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -92,46 +115,50 @@ fun TutorialScreen(prefs: Prefs, np: NowPlaying, hasAccess: Boolean, onGrant: ()
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(24.dp),
     ) {
-        HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
+        AnimatedContent(
+            step,
+            Modifier.weight(1f).fillMaxWidth(),
+            transitionSpec = {
+                if (!anim) return@AnimatedContent EnterTransition.None togetherWith ExitTransition.None
+                val forward = targetState.ordinal > initialState.ordinal
+                (slideInHorizontally(tween(300)) { if (forward) it / 4 else -it / 4 } + fadeIn(tween(300))) togetherWith
+                    (slideOutHorizontally(tween(300)) { if (forward) -it / 4 else it / 4 } + fadeOut(tween(200)))
+            },
+            label = "onboarding",
+        ) { st ->
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.Center,
             ) {
                 Column(Modifier.widthIn(max = 520.dp).align(Alignment.CenterHorizontally)) {
-                    when (pages.getOrNull(page)) {
-                        Page.LANGUAGE -> LanguagePage(prefs)
-                        Page.ACCESS -> Welcome(hasAccess, onGrant)
-                        Page.CUSTOMIZE -> CustomizePage(
-                            onYes = { customize = true; goNext() },
-                            onLater = { customize = false; goNext() },
-                        )
-                        Page.CLOCK -> ClockPage(prefs)
-                        Page.LOOK -> LookPage(prefs, np)
-                        Page.GESTURES -> Gestures()
-                        Page.LYRICS -> LyricsPage(prefs)
-                        Page.CAR -> CarPage()
-                        Page.SCREEN -> ScreenPage()
-                        Page.OPEN_SOURCE, null -> OpenSourcePage(laterHint = !customize)
+                    when (st) {
+                        Step.LANGUAGE -> LanguagePage(prefs)
+                        Step.USAGE -> UsagePage(usages) { u -> usageMask = usageMask xor (1 shl u.ordinal) }
+                        Step.SETUP -> SetupPage(usages, rows, checked)
+                        Step.ACCESS -> AccessPage(prefs, hasAccess, onGrant, onDone)
                     }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onDone) { Text(s.skip, color = Gray) }
-            Spacer(Modifier.weight(1f))
-            repeat(pages.size) { i ->
-                Box(
-                    Modifier
-                        .padding(4.dp)
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(if (i == pager.currentPage) Color.White else Dim),
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            val last = pager.currentPage == pages.size - 1
-            OutlinedButton(onClick = { if (last) onDone() else goNext() }) {
-                Text(if (last) s.letsGo else s.nextPage, color = Color.White)
+        if (step != Step.ACCESS) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                // Straight to the access: the settings stay as they are
+                TextButton(onClick = { step = Step.ACCESS }) { Text(s.skip, color = Gray) }
+                Spacer(Modifier.weight(1f))
+                repeat(Step.entries.size) { i ->
+                    Box(
+                        Modifier
+                            .padding(4.dp)
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (i == step.ordinal) Color.White else Dim),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                OutlinedButton(onClick = {
+                    if (step == Step.SETUP) rows.forEach { it.apply(prefs, checked[it.id] ?: it.suggested) }
+                    step = Step.entries[step.ordinal + 1]
+                }) { Text(s.nextPage, color = Color.White) }
             }
         }
     }
@@ -140,7 +167,7 @@ fun TutorialScreen(prefs: Prefs, np: NowPlaying, hasAccess: Boolean, onGrant: ()
 @Composable
 private fun Title(text: String) {
     Text(text, fontSize = 40.sp, lineHeight = 46.sp, fontWeight = FontWeight.Thin, color = Color.White)
-    Spacer(Modifier.height(20.dp))
+    Spacer(Modifier.height(16.dp))
 }
 
 @Composable
@@ -149,7 +176,7 @@ private fun Body(text: String) {
     Spacer(Modifier.height(12.dp))
 }
 
-/** First page: the language, before anything else (the rest of the tutorial switches language right away). */
+/** The language first: everything after it switches right away. */
 @Composable
 private fun LanguagePage(prefs: Prefs) {
     Column {
@@ -160,220 +187,214 @@ private fun LanguagePage(prefs: Prefs) {
     }
 }
 
+private fun Usage.icon(): ImageVector = when (this) {
+    Usage.DESK -> Icons.Rounded.Computer
+    Usage.CAR -> Icons.Rounded.DirectionsCar
+    Usage.NIGHT -> Icons.Rounded.Bedtime
+    Usage.DOCK -> Icons.Rounded.BatteryChargingFull
+}
+
+private fun Usage.label(s: Strings) = when (this) {
+    Usage.DESK -> s.usageDesk
+    Usage.CAR -> s.usageCar
+    Usage.NIGHT -> s.usageNight
+    Usage.DOCK -> s.usageDock
+}
+
+private fun Usage.sub(s: Strings) = when (this) {
+    Usage.DESK -> s.usageDeskSub
+    Usage.CAR -> s.usageCarSub
+    Usage.NIGHT -> s.usageNightSub
+    Usage.DOCK -> s.usageDockSub
+}
+
+/** Four big cards, several can be picked, none is fine too (the settings then stay as they are). */
 @Composable
-private fun Welcome(hasAccess: Boolean, onGrant: () -> Unit) {
+private fun UsagePage(usages: Set<Usage>, onToggle: (Usage) -> Unit) {
     val s = LocalStrings.current
     Column {
-        Title("Noir Music")
-        Body(s.welcome1)
-        Body(s.welcome2)
-        Spacer(Modifier.height(8.dp))
+        Title(s.usageTitle)
+        Body(s.usageSub)
+        Spacer(Modifier.height(4.dp))
+        Usage.entries.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEach { u -> UsageCard(u, u in usages, Modifier.weight(1f).fillMaxHeight()) { onToggle(u) } }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun UsageCard(usage: Usage, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val s = LocalStrings.current
+    val shape = RoundedCornerShape(20.dp)
+    Box(
+        modifier
+            .clip(shape)
+            .background(if (selected) Color(0xFF161616) else Color.Black)
+            .border(if (selected) 1.5.dp else 1.dp, if (selected) Color.White else Color(0xFF333333), shape)
+            .clickable(onClick = onClick)
+            .padding(16.dp),
+    ) {
+        Column {
+            Icon(usage.icon(), null, Modifier.size(28.dp), tint = if (selected) Color.White else Gray)
+            Spacer(Modifier.height(14.dp))
+            Text(usage.label(s), fontSize = 17.sp, color = Color.White)
+            Spacer(Modifier.height(2.dp))
+            Text(usage.sub(s), fontSize = 13.sp, lineHeight = 17.sp, color = Gray)
+        }
+        if (selected) {
+            Icon(Icons.Rounded.CheckCircle, null, Modifier.align(Alignment.TopEnd).size(20.dp), tint = Color.White)
+        }
+    }
+}
+
+/**
+ * The settings suggested by the chosen usages. Rows from a usage only act when switched on (switched off,
+ * the setting stays as it was). With no usage picked: the essentials as they currently are, to change directly.
+ */
+private fun setupRows(usages: Set<Usage>, prefs: Prefs, s: Strings): List<SetupRow> {
+    if (usages.isEmpty()) return listOf(
+        SetupRow("keepOn", s.setupKeepOnPlaying, null, prefs.keepOnMode != Prefs.KEEP_ON_NEVER) { p, on ->
+            // On keeps "always" if that's what was chosen before
+            if (!on) p.keepOnMode = Prefs.KEEP_ON_NEVER else if (p.keepOnMode == Prefs.KEEP_ON_NEVER) p.keepOnMode = Prefs.KEEP_ON_PLAYING
+        },
+        SetupRow("standby", s.setupStandby, s.setupStandbySub, prefs.standbyMode != Prefs.STANDBY_OFF) { p, on ->
+            if (!on) p.standbyMode = Prefs.STANDBY_OFF else if (p.standbyMode == Prefs.STANDBY_OFF) {
+                p.standbyMode = Prefs.STANDBY_CLOCK
+                p.standbyDelay = 1
+            }
+        },
+        SetupRow("night", s.setupNightDark, s.setupNightDarkSub, prefs.nightMode != Prefs.NIGHT_OFF) { p, on ->
+            if (!on) p.nightMode = Prefs.NIGHT_OFF else if (p.nightMode == Prefs.NIGHT_OFF) p.nightMode = Prefs.NIGHT_DARK
+        },
+        SetupRow("locked", s.showLocked, s.showLockedSub, prefs.showWhenLocked) { p, on -> p.showWhenLocked = on },
+    )
+    val desk = Usage.DESK in usages
+    val car = Usage.CAR in usages
+    val night = Usage.NIGHT in usages
+    val dock = Usage.DOCK in usages
+    // In the car or on a charging dock, the screen has every reason to stay on even when paused
+    val always = car || dock
+    return buildList {
+        add(SetupRow("keepOn", if (always) s.setupKeepOnAlways else s.setupKeepOnPlaying, null, true) { p, on ->
+            if (on) p.keepOnMode = if (always) Prefs.KEEP_ON_ALWAYS else Prefs.KEEP_ON_PLAYING
+        })
+        if (desk || dock) add(SetupRow("standby", s.setupStandby, s.setupStandbySub, true) { p, on ->
+            if (on) {
+                p.standbyMode = Prefs.STANDBY_CLOCK
+                p.standbyDelay = 1
+            }
+        })
+        if (night) {
+            add(SetupRow("night", s.setupNightDark, s.setupNightDarkSub, true) { p, on -> if (on) p.nightMode = Prefs.NIGHT_DARK })
+            add(SetupRow("nightBrightness", s.setupNightBrightness, null, true) { p, on -> if (on) p.nightBrightnessOn = true })
+        }
+        if (night || car) add(SetupRow("locked", s.showLocked, s.showLockedSub, true) { p, on -> if (on) p.showWhenLocked = true })
+        // Car mode right away only makes sense when the phone lives in the car
+        if (car) add(SetupRow("carNow", s.setupCarNow, s.setupCarNowSub, !desk && !night && !dock) { p, on ->
+            if (on) p.carMode = true
+        })
+    }
+}
+
+@Composable
+private fun SetupPage(usages: Set<Usage>, rows: List<SetupRow>, checked: MutableMap<String, Boolean>) {
+    val s = LocalStrings.current
+    val context = LocalContext.current
+    Column {
+        Title(if (usages.isEmpty()) s.setupTitleNone else s.setupTitle)
+        if (usages.isNotEmpty()) {
+            Text(usages.sortedBy { it.ordinal }.joinToString("  ·  ") { it.label(s) }, fontSize = 15.sp, color = Color.White)
+            Spacer(Modifier.height(8.dp))
+        }
+        Body(s.setupSub)
+        rows.forEach { row ->
+            Toggle(row.title, row.sub, checked[row.id] ?: row.suggested) { checked[row.id] = it }
+        }
+        if (Usage.DOCK in usages) {
+            Spacer(Modifier.height(12.dp))
+            Text(s.screensaverSub, fontSize = 13.sp, color = Gray)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = {
+                // Some manufacturers hide the screen saver page: fall back to the display settings
+                try {
+                    context.startActivity(Intent(Settings.ACTION_DREAM_SETTINGS))
+                } catch (e: ActivityNotFoundException) {
+                    context.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+                }
+            }) { Text(s.screensaver, color = Color.White) }
+        }
+    }
+}
+
+/**
+ * The one step that can't be skipped: without notification access the app can't see any player. Once the
+ * user comes back from Android's settings with access granted, a check mark shows and the player opens.
+ */
+@Composable
+private fun AccessPage(prefs: Prefs, hasAccess: Boolean, onGrant: () -> Unit, onDone: () -> Unit) {
+    val s = LocalStrings.current
+    LaunchedEffect(hasAccess) {
         if (hasAccess) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Check, null, tint = Color.White)
-                Spacer(Modifier.width(8.dp))
-                Text(s.accessGranted, color = Color.White, fontSize = 17.sp)
-            }
-        } else {
-            OutlinedButton(onClick = onGrant) { Text(s.allowAccess, color = Color.White) }
+            delay(1300)
+            onDone()
         }
     }
-}
-
-@Composable
-private fun Gestures() {
-    val s = LocalStrings.current
-    Column {
-        Title(s.gestures)
-        listOf(
-            "← →" to s.gestureSwipeH,
-            "↑ ↓" to s.gestureSwipeV,
-            s.gestureTapTitle to s.gestureTapTitleAction,
-            s.gestureDoubleTap to s.gestureDoubleTapAction,
-            s.gestureLongPress to s.gestureLongPressAction,
-            s.gestureTapClock to s.gestureTapClockAction,
-            s.gestureTapApp to s.gestureTapAppAction,
-        ).forEach { (gesture, action) ->
-            Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(gesture, color = Color.White, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                Text(action, color = Gray, fontSize = 17.sp, modifier = Modifier.weight(1.2f))
-            }
+    if (hasAccess) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier.size(72.dp).border(1.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.Check, null, Modifier.size(36.dp), tint = Color.White) }
+            Spacer(Modifier.height(24.dp))
+            Text(s.accessDone, fontSize = 34.sp, fontWeight = FontWeight.Thin, color = Color.White)
+            Spacer(Modifier.height(8.dp))
+            Text(s.accessDoneSub, fontSize = 17.sp, color = Gray)
         }
+        return
     }
-}
-
-@Composable
-private fun LyricsPage(prefs: Prefs) {
-    val s = LocalStrings.current
     Column {
-        Title(s.lyrics)
-        Body(s.tutoLyrics)
-        Body(s.lyricsDisclaimer)
-        Toggle(s.downloadOnMobile, s.onMobileSub, prefs.lyricsOnMobile) { prefs.lyricsOnMobile = it }
-        Toggle(s.lyricsFallback, s.lyricsFallbackSub, prefs.lyricsFallback) { prefs.lyricsFallback = it }
-    }
-}
-
-@Composable
-private fun CarPage() {
-    val s = LocalStrings.current
-    Column {
-        Icon(Icons.Rounded.DirectionsCar, null, Modifier.size(48.dp), tint = Color.White)
-        Spacer(Modifier.height(12.dp))
-        Title(s.tutoCarTitle)
-        Body(s.tutoCar1)
-        Body(s.tutoCar2)
-    }
-}
-
-/** Last page: the app is in development, bugs and ideas go to GitHub, and where to look for updates. */
-@Composable
-private fun OpenSourcePage(laterHint: Boolean) {
-    val s = LocalStrings.current
-    val uri = LocalUriHandler.current
-    Column {
-        Title(s.tutoOpenTitle)
-        Body(s.tutoOpen1)
-        Body(s.tutoOpen2)
-        Body(s.tutoOpen3)
-        if (laterHint) Body(s.tutoLater)
+        AccessSketch(prefs)
+        Spacer(Modifier.height(28.dp))
+        Title(s.accessTitle)
+        Body(s.accessBody1)
+        Body(s.accessBody2)
         Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = { uri.openUri("$GITHUB_URL/issues") }) { Text(s.openGithub, color = Color.White) }
+        Button(
+            onClick = onGrant,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+        ) { Text(s.openSetting, fontSize = 16.sp) }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            s.accessHint, fontSize = 13.sp, lineHeight = 18.sp, color = Gray, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
+/** Music apps → Noir Music: what the access is for, in one picture. */
 @Composable
-private fun ScreenPage() {
-    val s = LocalStrings.current
-    Column {
-        Title(s.tutoScreenTitle)
-        Body(s.tutoScreen1)
-        Body(s.tutoScreen2)
-        Body(s.tutoScreen3)
-    }
-}
-
-/** Set up the look now or later; "later" keeps the defaults, so nothing changes for those who skip. */
-@Composable
-private fun CustomizePage(onYes: () -> Unit, onLater: () -> Unit) {
-    val s = LocalStrings.current
-    Column {
-        Title(s.tutoCustomizeTitle)
-        Body(s.tutoCustomizeBody)
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Button(
-                onClick = onYes,
-                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-            ) { Text(s.customize) }
-            Spacer(Modifier.width(12.dp))
-            TextButton(onClick = onLater) { Text(s.later, color = Gray) }
-        }
-    }
-}
-
-@Composable
-private fun ClockPage(prefs: Prefs) {
-    val s = LocalStrings.current
-    Column {
-        Title(s.clock)
-        Choice(s.clock, listOf(s.clockHidden, s.clockMedium, s.clockBig), prefs.clockSize) { prefs.clockSize = it }
-        Choice(s.clockFormat, listOf(s.formatAuto, s.format24, s.format12), prefs.clockFormat) { prefs.clockFormat = it }
-        // Has its own preview of the time in the chosen font
-        ClockFontPicker(prefs)
-    }
-}
-
-@Composable
-private fun LookPage(prefs: Prefs, np: NowPlaying) {
-    val s = LocalStrings.current
-    Column {
-        Title(s.sectionDisplay)
-        LookPreview(prefs, np, Modifier.align(Alignment.CenterHorizontally))
-        Spacer(Modifier.height(12.dp))
-        Toggle(s.showArt, null, prefs.showArt) { prefs.showArt = it }
-        Toggle(s.grayArt, null, prefs.grayArt, enabled = prefs.showArt) { prefs.grayArt = it }
-        Choice(
-            s.textSize,
-            textScaleLabels(),
-            TEXT_SCALES.indexOfFirst { it == prefs.textScale }.coerceAtLeast(0),
-        ) { prefs.textScale = TEXT_SCALES[it] }
-    }
-}
-
-/** Small sketch of the player that follows the choices: clock, artwork, title, buttons. */
-@Composable
-private fun LookPreview(prefs: Prefs, np: NowPlaying, modifier: Modifier) {
-    val s = LocalStrings.current
-    val shape = RoundedCornerShape(18.dp)
+private fun AccessSketch(prefs: Prefs) {
     val style = rememberClockStyle(prefs)
     val time = rememberFormatted(clockPattern(prefs), LocalLang.current.locale)
-    val scale = prefs.textScale
-    Column(
-        modifier
-            .width(190.dp)
-            .height(340.dp)
-            .clip(shape)
-            .border(1.dp, Dim, shape)
-            .background(Color.Black)
-            .padding(14.dp),
-        verticalArrangement = if (prefs.showArt) Arrangement.Top else Arrangement.Center,
-    ) {
-        if (prefs.clockSize != Prefs.CLOCK_HIDDEN) {
-            Text(
-                time,
-                fontSize = if (prefs.clockSize == Prefs.CLOCK_BIG) 40.sp else 26.sp,
-                lineHeight = if (prefs.clockSize == Prefs.CLOCK_BIG) 44.sp else 30.sp,
-                fontFamily = style.family,
-                fontWeight = style.weight,
-                color = Color.White,
-            )
-        }
-        if (prefs.showArt) {
-            Box(
-                Modifier.weight(1f).fillMaxWidth().padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier.aspectRatio(1f, matchHeightConstraintsFirst = true).clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF0C0C0C)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val img = remember(np.art) { np.art?.asImageBitmap() }
-                    if (img != null) {
-                        Image(
-                            img, null, Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                            colorFilter = if (prefs.grayArt) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) else null,
-                        )
-                    } else {
-                        Icon(Icons.Rounded.MusicNote, null, Modifier.size(32.dp), tint = Dim)
-                    }
-                }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Spotify", "Deezer", "YouTube Music").forEach {
+                Text(
+                    it, fontSize = 13.sp, color = Color(0xFFBBBBBB),
+                    modifier = Modifier.border(1.dp, Color(0xFF333333), CircleShape).padding(horizontal = 12.dp, vertical = 5.dp),
+                )
             }
-        } else {
-            Spacer(Modifier.height(18.dp))
         }
-        Text(
-            np.title.ifEmpty { s.nothingPlaying },
-            fontSize = (13f * scale).sp, fontWeight = FontWeight.Light, color = Color.White,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            np.artist.ifEmpty { "Noir Music" },
-            fontSize = (9f * scale).sp, color = Gray, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().height(2.dp).background(Dim))
-        Spacer(Modifier.height(8.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
+        Box(Modifier.weight(1f).padding(horizontal = 10.dp).height(1.dp).background(Color(0xFF555555)))
+        Box(
+            Modifier.border(1.dp, Color.White, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 18.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.SkipPrevious, null, Modifier.size(18.dp), tint = Color.White)
-            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(26.dp), tint = Color.White)
-            Icon(Icons.Rounded.SkipNext, null, Modifier.size(18.dp), tint = Color.White)
+            Text(time, fontSize = 30.sp, fontFamily = style.family, fontWeight = style.weight, color = Color.White, maxLines = 1)
         }
     }
 }

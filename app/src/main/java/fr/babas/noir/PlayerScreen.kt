@@ -337,6 +337,9 @@ fun PlayerScreen(
 ) {
     var sheet by remember { mutableStateOf(SheetKind.NONE) }
     var likeFlash by remember { mutableIntStateOf(0) }
+    // Guided tours: not in the screen saver, which has no settings, car mode or way back to the tutorial
+    val inDream = LocalDream.current
+    val tour = remember { TourState() }
 
     // Standby: X minutes with no music and no touch
     var lastTouch by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -362,18 +365,20 @@ fun PlayerScreen(
                 }
             },
     ) {
-        Player(
-            np, prefs, lyricsRepo, night, sleep,
-            onLike = {
-                np.likeAction?.let { a ->
-                    np.controller?.transportControls?.sendCustomAction(a, a.extras)
-                    likeFlash++
-                }
-            },
-            onSheet = { sheet = it },
-            onOpenSettings = onOpenSettings,
-            onOpenSource = onOpenSource,
-        )
+        CompositionLocalProvider(LocalTour provides if (inDream) null else tour) {
+            Player(
+                np, prefs, lyricsRepo, night, sleep,
+                onLike = {
+                    np.likeAction?.let { a ->
+                        np.controller?.transportControls?.sendCustomAction(a, a.extras)
+                        likeFlash++
+                    }
+                },
+                onSheet = { sheet = it },
+                onOpenSettings = onOpenSettings,
+                onOpenSource = onOpenSource,
+            )
+        }
         LikeFlash(likeFlash)
         when (sheet) {
             SheetKind.SLEEP -> SleepSheet(sleep, np) { sheet = SheetKind.NONE }
@@ -393,6 +398,10 @@ fun PlayerScreen(
                 shiftDp = if (prefs.antiBurn) Prefs.BURN_AMPLITUDES.getOrElse(prefs.burnAmplitude) { Prefs.BURN_AMPLITUDES[1] } else 0,
                 shiftEveryMs = Prefs.BURN_INTERVALS.getOrElse(prefs.burnInterval) { Prefs.BURN_INTERVALS[1] } * 1000L,
             ) { lastTouch = SystemClock.elapsedRealtime() }
+        }
+        if (!inDream) {
+            val s = LocalStrings.current
+            TourOverlay(tour, prefs, night) { kind -> tourSteps(kind, s, prefs) }
         }
     }
 }
@@ -523,7 +532,14 @@ private fun Player(
     val anim = LocalAnimations.current
     val scope = rememberCoroutineScope()
     val swipe = remember { TrackSwipe(np.title, np.artist) }
+    val tourState = LocalTour.current
     SideEffect {
+        tourState?.wanted = when (mode) {
+            Mode.NORMAL -> TourKind.PLAYER
+            Mode.LYRICS -> TourKind.LYRICS
+            Mode.CAR -> TourKind.CAR
+            Mode.FULL -> null
+        }
         swipe.exit = view.width.toFloat().coerceAtLeast(1f)
         swipe.artShown = prefs.showArt && (mode == Mode.NORMAL || mode == Mode.CAR)
     }
@@ -888,6 +904,7 @@ private fun Header(
                         softWrap = false,
                         modifier = Modifier
                             .shared("clock", scale = true)
+                            .tourTarget("clock")
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(onClick = onClock),
                     )
@@ -900,6 +917,7 @@ private fun Header(
                         color = pal.fg2,
                         modifier = Modifier
                             .shared("source")
+                            .tourTarget("source")
                             .clip(RoundedCornerShape(6.dp))
                             .clickable(onClick = onSource),
                     )
@@ -944,7 +962,7 @@ private fun InfoLine(prefs: Prefs, sleep: SleepTimer, onClick: () -> Unit) {
     if (!prefs.showDate && sleepLabel == null) return
     val pal = LocalPalette.current
     Row(
-        Modifier.shared("info").clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick),
+        Modifier.shared("info").tourTarget("info").clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (prefs.showDate) {
@@ -990,7 +1008,7 @@ private fun rememberBattery(): Pair<Int, Boolean> {
 @Composable
 private fun SettingsButton(modifier: Modifier, onClick: () -> Unit) {
     Box(
-        modifier.shared("gear").size(48.dp).clip(CircleShape).clickable(onClick = onClick),
+        modifier.shared("gear").tourTarget("gear").size(48.dp).clip(CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(Icons.Rounded.Settings, LocalStrings.current.settings, tint = LocalPalette.current.faint, modifier = Modifier.size(26.dp))
@@ -1017,6 +1035,7 @@ private fun ColumnScope.ControlsContent(np: NowPlaying, prefs: Prefs, compact: B
     Column(
         Modifier
             .fillMaxWidth()
+            .tourTarget("title")
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1073,7 +1092,7 @@ private fun ColumnScope.ControlsContent(np: NowPlaying, prefs: Prefs, compact: B
 private fun CarButton(prefs: Prefs) {
     val pal = LocalPalette.current
     Box(
-        Modifier.shared("car").size(48.dp).clip(CircleShape).clickable { prefs.carMode = !prefs.carMode },
+        Modifier.shared("car").tourTarget("car").size(48.dp).clip(CircleShape).clickable { prefs.carMode = !prefs.carMode },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -1185,7 +1204,7 @@ private fun CarButtons(np: NowPlaying, modifier: Modifier, side: Dp, main: Dp) {
 @Composable
 private fun LyricsButton(lyr: LyricsUi) {
     val pal = LocalPalette.current
-    Box(Modifier.size(56.dp).clip(CircleShape).clickable(onClick = lyr.toggle), contentAlignment = Alignment.Center) {
+    Box(Modifier.tourTarget("lyricsButton").size(56.dp).clip(CircleShape).clickable(onClick = lyr.toggle), contentAlignment = Alignment.Center) {
         // Gray = closed, white = open, white and struck through = on, but nothing for this track
         val tint = if (lyr.open || lyr.barred) pal.fg else pal.faint
         Icon(
@@ -1330,7 +1349,7 @@ private fun LyricsPanel(
             val scale = prefs.lyricsScale * if (full) 1.35f else 1f
             if (lyrics is Lyrics.Synced) {
                 val texts = remember(lyrics) { lyrics.lines.map { it.text } }
-                LyricLines(texts, rememberSyncedIndex(np, lyrics.lines), synced = true, scale, area) { i ->
+                LyricLines(texts, rememberSyncedIndex(np, lyrics.lines), synced = true, scale, area.tourTarget("lyricsLines")) { i ->
                     np.controller?.transportControls?.seekTo(lyrics.lines[i].timeMs)
                 }
             } else if (lyrics is Lyrics.Plain) {
@@ -1350,7 +1369,7 @@ private fun LyricsPanel(
                 if (onFull != null) Icon(
                     if (full) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
                     str.lyricsFullScreen,
-                    Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onFull).padding(4.dp).size(22.dp),
+                    Modifier.tourTarget("lyricsFull").clip(RoundedCornerShape(6.dp)).clickable(onClick = onFull).padding(4.dp).size(22.dp),
                     tint = pal.faint,
                 )
                 Spacer(Modifier.weight(1f))
@@ -1364,6 +1383,7 @@ private fun LyricsPanel(
                     fontSize = 12.sp,
                     color = pal.faint,
                     modifier = Modifier
+                        .tourTarget("lyricsSource")
                         .clip(RoundedCornerShape(6.dp))
                         .clickable(enabled = canSwitch, onClick = ctl.switch)
                         .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -1505,6 +1525,7 @@ private fun LikeButton(np: NowPlaying) {
     Box(
         Modifier
             .shared("like")
+            .then(if (action != null) Modifier.tourTarget("like") else Modifier)
             .size(56.dp)
             .clip(CircleShape)
             .clickable(enabled = action != null) {
