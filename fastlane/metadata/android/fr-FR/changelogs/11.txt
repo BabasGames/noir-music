@@ -1,0 +1,4 @@
+- Nouveau premier lancement : la langue, puis quelques questions sur ton usage (bureau, voiture, chevet, dock) pour régler l'app à ta place
+- Écran d'accès aux notifications plus clair, détecté dès ton retour
+- Petites visites guidées sur le vrai lecteur, les paroles et le mode voiture, avec un bouton Passer. À revoir depuis les paramètres
+- Pochette affichée par défaut sur les nouvelles installations

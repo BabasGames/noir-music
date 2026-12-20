@@ -1,0 +1,4 @@
+- New first launch: language, then a few questions about how you use the app (desk, car, bedside, dock) to set it up for you
+- Clearer notification access screen, detected as soon as you come back
+- Short guided tours on the real player, lyrics and car mode, with a Skip button. Replay them from the settings
+- Album art shown by default on new installs
